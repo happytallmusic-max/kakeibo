@@ -1,0 +1,969 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+  <title>家計簿シミュレーション</title>
+  <!-- Tailwind CSS と アイコンの読み込み -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script src="https://unpkg.com/lucide@latest"></script>
+  <style>
+    /* iPadでのスクロールバーをすっきりさせる */
+    ::-webkit-scrollbar { width: 6px; height: 6px; }
+    ::-webkit-scrollbar-track { background: transparent; }
+    ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+    .val-transition { transition: all 0.3s ease; }
+    
+    /* モバイル・タブレット特有のタップハイライトを消す */
+    * { -webkit-tap-highlight-color: transparent; }
+  </style>
+</head>
+<!-- iPad/Safariの高さ問題(100vh問題)を回避するため fixed inset-0 を使用 -->
+<body class="bg-slate-100 text-slate-800 fixed inset-0 overflow-hidden flex flex-col font-sans">
+  
+  <div class="flex-1 flex flex-col w-full max-w-[1440px] mx-auto p-2 gap-2 h-full min-h-0">
+    
+    <!-- ヘッダー -->
+    <header class="flex items-center justify-between bg-white rounded-lg px-4 py-2 shadow-sm shrink-0">
+      <div class="flex items-center gap-6">
+        <div class="flex items-center gap-2">
+          <i data-lucide="layout-dashboard" class="w-6 h-6 text-blue-600"></i>
+          <h1 class="text-xl font-bold text-slate-900 truncate">家計簿シミュレーション</h1>
+        </div>
+        
+        <!-- 現在 / 将来 切替トグル -->
+        <div class="flex items-center gap-1 bg-slate-100 rounded-md p-1 border border-slate-200">
+          <button id="btn-mode-current" onclick="setSimMode(false)" class="px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors bg-emerald-600 text-white shadow-sm whitespace-nowrap">
+            <span class="flex items-center gap-1"><i data-lucide="clock" class="w-4 h-4"></i> 現在</span>
+          </button>
+          <button id="btn-mode-future" onclick="setSimMode(true)" class="px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap">
+            <span class="flex items-center gap-1"><i data-lucide="fast-forward" class="w-4 h-4"></i> 将来</span>
+          </button>
+        </div>
+      </div>
+
+      <!-- 月額 / 年額 切替トグル -->
+      <div class="flex items-center gap-1 bg-slate-100 rounded-md p-1 border border-slate-200">
+        <button id="btn-monthly" onclick="setPeriod(false)" class="px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors bg-blue-600 text-white shadow-sm whitespace-nowrap">月額表示</button>
+        <button id="btn-annual" onclick="setPeriod(true)" class="px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap">年額表示</button>
+      </div>
+    </header>
+
+    <!-- サマリーセクション -->
+    <div class="grid grid-cols-3 gap-2 shrink-0">
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-3 flex items-center justify-between relative overflow-hidden">
+        <div class="absolute left-0 top-0 bottom-0 w-1 bg-emerald-500"></div>
+        <div>
+          <div class="flex items-center gap-1 text-emerald-600 text-sm mb-1">
+            <i data-lucide="trending-up" class="w-4 h-4"></i>
+            <span id="summary-income-label" class="font-bold whitespace-nowrap">収入合計 (月額)</span>
+          </div>
+          <div class="text-[10px] md:text-xs text-slate-400" id="summary-income-sub">基本収入のみ</div>
+        </div>
+        <div class="text-right">
+          <div id="summary-income" class="text-xl md:text-2xl font-bold text-slate-900 val-transition">¥0</div>
+          <div id="summary-income-alt" class="text-[10px] md:text-xs font-bold text-slate-400 mt-0.5 val-transition">将来: ¥0</div>
+        </div>
+      </div>
+      
+      <div class="bg-white rounded-lg shadow-sm border border-slate-200 p-3 flex items-center justify-between relative overflow-hidden">
+        <div class="absolute left-0 top-0 bottom-0 w-1 bg-rose-500"></div>
+        <div>
+          <div class="flex items-center gap-1 text-rose-500 text-sm mb-1">
+            <i data-lucide="trending-down" class="w-4 h-4"></i>
+            <span id="summary-expense-label" class="font-bold whitespace-nowrap">支出合計 (月額)</span>
+          </div>
+          <div class="text-[10px] md:text-xs text-slate-400" id="summary-expense-sub">月次明細のみ</div>
+        </div>
+        <div class="text-right">
+          <div id="summary-expense" class="text-xl md:text-2xl font-bold text-slate-900 val-transition">¥0</div>
+          <div id="summary-expense-alt" class="text-[10px] md:text-xs font-bold text-slate-400 mt-0.5 val-transition">将来: ¥0</div>
+        </div>
+      </div>
+
+      <div id="summary-balance-card" class="rounded-lg shadow-sm border p-3 flex items-center justify-between text-white bg-blue-600 border-blue-700 transition-colors">
+        <div>
+          <div class="flex items-center gap-1 text-sm mb-1 opacity-90">
+            <i data-lucide="wallet" class="w-4 h-4"></i>
+            <span id="summary-balance-label" class="font-bold whitespace-nowrap">収支差額 (残金/月)</span>
+          </div>
+        </div>
+        <div class="text-right">
+          <div id="summary-balance" class="text-2xl md:text-3xl font-bold val-transition">¥0</div>
+          <div id="summary-balance-alt" class="text-xs md:text-sm font-bold opacity-70 mt-0.5 val-transition">将来: ¥0</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- メインコンテンツ -->
+    <div class="flex-1 flex min-h-0 gap-2">
+      
+      <!-- 左カラム：収入設定 -->
+      <div class="w-1/4 flex flex-col gap-2 min-h-0">
+        <div class="bg-white rounded-lg shadow-sm border border-slate-200 flex flex-col min-h-0 flex-1">
+          <div class="p-3 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0 rounded-t-lg">
+            <h2 class="text-sm font-bold flex items-center gap-1">
+              <i data-lucide="dollar-sign" class="w-4 h-4 text-slate-500"></i> 収入シミュレーション
+            </h2>
+          </div>
+          <div class="flex-1 overflow-y-auto p-3 space-y-6">
+            <div>
+              <div class="text-xs font-bold text-slate-400 mb-2 border-b pb-1">基本収入 (月額ベース)</div>
+              <div id="incomes-container" class="space-y-4"></div>
+            </div>
+            <div>
+              <div class="text-xs font-bold text-slate-400 mb-2 border-b pb-1">特別収入 (ボーナス等・年額)</div>
+              <div id="special-incomes-container" class="space-y-4"></div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 中央カラム：ポートフォリオ -->
+      <div class="w-1/4 flex flex-col gap-2 min-h-0">
+        <div class="bg-white rounded-lg shadow-sm border border-slate-200 flex flex-col min-h-0 flex-1">
+          <div class="p-3 border-b border-slate-100 bg-slate-50 flex justify-between items-center shrink-0 rounded-t-lg">
+            <h2 class="text-sm font-bold flex items-center gap-1">
+              <i data-lucide="bar-chart-3" class="w-4 h-4 text-slate-500"></i> 支出割合 <span id="portfolio-label" class="text-[10px] font-normal text-slate-500 whitespace-nowrap">(月額)</span>
+            </h2>
+            <button onclick="openPieChartModal()" class="text-xs bg-white border border-slate-200 hover:bg-slate-50 text-slate-700 px-2 py-1 rounded shadow-sm flex items-center gap-1 transition-colors whitespace-nowrap">
+              <i data-lucide="pie-chart" class="w-3 h-3"></i> 円グラフ
+            </button>
+          </div>
+          <div id="portfolio-container" class="flex-1 overflow-y-auto p-3 space-y-4">
+            <!-- JSでレンダリング -->
+          </div>
+        </div>
+      </div>
+
+      <!-- 右カラム：費用明細リスト -->
+      <div class="w-2/4 flex flex-col gap-2 min-h-0">
+        <div class="bg-white rounded-lg shadow-sm border border-slate-200 flex flex-col min-h-0 flex-1">
+          <!-- タブ -->
+          <div class="flex bg-slate-100 rounded-t-lg shrink-0 border-b border-slate-200">
+            <button id="tab-monthly-exp" onclick="switchExpenseTab('monthly')" class="flex-1 py-2.5 text-sm font-bold bg-white text-blue-600 border-t-2 border-blue-600 transition-colors">
+              月次明細 (毎月)
+            </button>
+            <button id="tab-special-exp" onclick="switchExpenseTab('special')" class="flex-1 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-50 border-t-2 border-transparent transition-colors">
+              特別出費 (年額・臨時)
+            </button>
+          </div>
+          
+          <div class="p-2 border-b border-slate-100 flex justify-between items-center bg-white shrink-0">
+            <div class="text-xs text-slate-500 px-2" id="expense-list-desc">毎月定常的に発生する費用です</div>
+            <button onclick="openAddModal()" class="flex items-center gap-1 bg-blue-50 text-blue-600 hover:bg-blue-100 border border-blue-200 px-3 py-1.5 rounded text-xs font-bold transition-colors">
+              <i data-lucide="plus" class="w-3 h-3"></i> <span id="add-btn-label">明細を追加</span>
+            </button>
+          </div>
+          
+          <!-- テーブル -->
+          <div class="flex-1 overflow-auto bg-white relative">
+            <table class="w-full text-left text-sm whitespace-nowrap">
+              <thead class="bg-slate-50 text-slate-500 text-xs sticky top-0 z-10 shadow-sm border-b border-slate-200">
+                <tr>
+                  <th class="px-3 py-2 font-medium w-12 text-center cursor-pointer hover:bg-slate-200 transition-colors select-none" onclick="handleSort('active')">
+                    <div class="flex items-center justify-center gap-1">有効 <span id="sort-icon-active" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-medium cursor-pointer hover:bg-slate-200 transition-colors select-none" onclick="handleSort('name')">
+                    <div class="flex items-center gap-1">明細名 <span id="sort-icon-name" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-medium cursor-pointer hover:bg-slate-200 transition-colors select-none" onclick="handleSort('category')">
+                    <div class="flex items-center gap-1">ジャンル <span id="sort-icon-category" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-medium text-right cursor-pointer hover:bg-slate-200 transition-colors select-none" id="th-unit-price" onclick="handleSort('unitPrice')">
+                    <div class="flex items-center justify-end gap-1">費用単価 <span id="sort-icon-unitPrice" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-medium text-center cursor-pointer hover:bg-slate-200 transition-colors select-none" id="th-factor" onclick="handleSort('factor')">
+                    <div class="flex items-center justify-center gap-1">係数 <span id="sort-icon-factor" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-bold text-right text-slate-700 cursor-pointer hover:bg-slate-200 transition-colors select-none" onclick="handleSort('total')">
+                    <div class="flex items-center justify-end gap-1"><span id="th-total-amount-label">費用合計 (月額)</span> <span id="sort-icon-total" class="text-slate-300"></span></div>
+                  </th>
+                  <th class="px-3 py-2 font-medium text-center">操作</th>
+                </tr>
+              </thead>
+              <tbody id="expenses-tbody" class="divide-y divide-slate-100 text-slate-700">
+                <!-- JSでレンダリング -->
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+
+    </div>
+  </div>
+
+  <!-- 追加・編集モーダル -->
+  <div id="expense-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-md overflow-hidden flex flex-col max-h-full">
+      <div class="px-4 py-3 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
+        <h3 id="modal-title" class="text-base font-bold">明細の追加</h3>
+        <button type="button" onclick="closeModal('expense-modal')" class="text-slate-400 hover:text-slate-600">
+          <i data-lucide="x" class="w-5 h-5"></i>
+        </button>
+      </div>
+      
+      <form id="expense-form" class="p-4 space-y-3 overflow-y-auto">
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">明細名</label>
+          <input type="text" id="form-name" required placeholder="例：家賃、車検など" class="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 focus:outline-none"/>
+        </div>
+
+        <div>
+          <label class="block text-xs font-bold text-slate-600 mb-1">ジャンル</label>
+          <select id="form-category" class="w-full px-3 py-2 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500 focus:outline-none bg-white">
+            <!-- JSで追加 -->
+          </select>
+        </div>
+
+        <!-- 月次明細用フィールド -->
+        <div id="monthly-fields" class="space-y-3">
+          <div class="grid grid-cols-2 gap-3 p-3 bg-slate-50 border border-slate-200 rounded">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">現在の単価 (円)</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">¥</span>
+                <input type="number" id="form-currentUnitPrice" min="0" step="1" class="w-full pl-7 pr-2 py-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-emerald-500 focus:outline-none"/>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1 text-indigo-600">将来の単価 (シミュレーション)</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-indigo-300 text-sm">¥</span>
+                <input type="number" id="form-futureUnitPrice" min="0" step="1" class="w-full pl-7 pr-2 py-1.5 text-sm border border-indigo-200 rounded focus:ring-2 focus:ring-indigo-500 focus:outline-none"/>
+              </div>
+            </div>
+          </div>
+          
+          <div class="grid grid-cols-2 gap-3 p-3 bg-white border border-slate-200 rounded">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">人数係数</label>
+              <div class="relative">
+                <input type="number" id="form-peopleCount" min="1" step="1" class="w-full px-3 py-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500"/>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">人</span>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">月次発生頻度</label>
+              <div class="relative">
+                <input type="number" id="form-frequency" min="1" step="1" class="w-full px-3 py-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-blue-500"/>
+                <span class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 text-xs">回</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- 特別出費(年額)用フィールド -->
+        <div id="special-fields" class="hidden space-y-3">
+          <div class="grid grid-cols-2 gap-3 p-3 bg-rose-50 border border-rose-200 rounded">
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1">現在の年間費用 (円)</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 text-sm">¥</span>
+                <input type="number" id="form-currentSpecialAmount" min="0" step="1" class="w-full pl-7 pr-2 py-1.5 text-sm border border-slate-300 rounded focus:ring-2 focus:ring-emerald-500"/>
+              </div>
+            </div>
+            <div>
+              <label class="block text-xs font-bold text-slate-600 mb-1 text-indigo-600">将来の年間費用 (シミュレーション)</label>
+              <div class="relative">
+                <span class="absolute left-3 top-1/2 -translate-y-1/2 text-indigo-300 text-sm">¥</span>
+                <input type="number" id="form-futureSpecialAmount" min="0" step="1" class="w-full pl-7 pr-2 py-1.5 text-sm border border-indigo-200 rounded focus:ring-2 focus:ring-indigo-500"/>
+              </div>
+            </div>
+          </div>
+          <p class="text-[10px] text-slate-500">※年1回〜数回発生する費用の年間トータル額を入力してください。</p>
+        </div>
+
+        <div class="pt-2 mt-2 border-t border-slate-100">
+          <div class="flex justify-between items-center mb-3">
+            <span class="text-xs font-bold text-slate-500">この明細の合計:</span>
+            <div class="text-right">
+              <div class="text-xs font-bold text-slate-600">現在: <span id="modal-current-total" class="text-sm">¥0</span></div>
+              <div class="text-xs font-bold text-indigo-600">将来: <span id="modal-future-total" class="text-sm">¥0</span></div>
+            </div>
+          </div>
+          <div class="flex gap-2">
+            <button type="button" onclick="closeModal('expense-modal')" class="flex-1 px-3 py-2 text-sm border border-slate-300 text-slate-700 rounded hover:bg-slate-50 font-bold transition-colors">キャンセル</button>
+            <button type="submit" class="flex-1 px-3 py-2 text-sm bg-blue-600 text-white rounded hover:bg-blue-700 font-bold transition-colors">保存する</button>
+          </div>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- 円グラフモーダル -->
+  <div id="pie-chart-modal" class="hidden fixed inset-0 bg-slate-900/40 backdrop-blur-sm flex items-center justify-center p-4 z-50">
+    <div class="bg-white rounded-lg shadow-xl w-full max-w-2xl overflow-hidden flex flex-col max-h-full">
+      <div class="px-4 py-3 border-b border-slate-100 flex justify-between items-center bg-slate-50 shrink-0">
+        <h3 class="text-base font-bold flex items-center gap-1">
+          <i data-lucide="pie-chart" class="w-4 h-4 text-slate-500"></i> 支出ポートフォリオ <span id="pie-modal-label" class="text-xs font-normal text-slate-500"></span>
+        </h3>
+        <button type="button" onclick="closeModal('pie-chart-modal')" class="text-slate-400 hover:text-slate-600"><i data-lucide="x" class="w-5 h-5"></i></button>
+      </div>
+      <div class="p-4 flex flex-col md:flex-row gap-6 items-center md:items-start flex-1 overflow-y-auto">
+        <div class="relative w-48 h-48 md:w-56 md:h-56 flex-shrink-0 rounded-full shadow-inner border-4 border-white" id="pie-chart-element">
+          <div class="absolute inset-0 m-auto w-24 h-24 md:w-28 md:h-28 bg-white rounded-full flex flex-col items-center justify-center shadow-sm">
+            <span class="text-[10px] font-bold text-slate-400">有効支出合計</span>
+            <span class="text-sm font-bold text-slate-800" id="pie-total-label">¥0</span>
+          </div>
+        </div>
+        <div class="flex-1 w-full" id="pie-legend-container"></div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    // --- 状態管理 ---
+    let isAnnual = false;      
+    let isFutureMode = false;  
+    let currentExpenseTab = 'monthly'; 
+    let editingExpenseId = null;
+    
+    // ソート管理
+    let sortCol = ''; 
+    let sortAsc = true;
+
+    // --- 初期データ ---
+    let incomes = [
+      { id: 1, name: '夫 収入', currentAmount: 450000, futureAmount: 500000, active: true },
+      { id: 2, name: '妻 収入', currentAmount: 280000, futureAmount: 200000, active: true },
+    ];
+    let specialIncomes = [
+      { id: 1, name: '夫 ボーナス等', currentAmount: 1000000, futureAmount: 1200000, active: true },
+      { id: 2, name: '妻 ボーナス等', currentAmount: 400000, futureAmount: 200000, active: true },
+    ];
+
+    let expenses = [
+      { id: 1, name: "家賃/住宅ローン", category: "住居費", currentUnitPrice: 99000, futureUnitPrice: 170000, peopleCount: 1, frequency: 1, active: true },
+      { id: 2, name: "電気代", category: "光熱費", currentUnitPrice: 10000, futureUnitPrice: 15000, peopleCount: 1, frequency: 1, active: true },
+      { id: 3, name: "ガス代", category: "光熱費", currentUnitPrice: 6000, futureUnitPrice: 8000, peopleCount: 1, frequency: 1, active: true },
+      { id: 4, name: "水道代", category: "水道費", currentUnitPrice: 4000, futureUnitPrice: 5000, peopleCount: 1, frequency: 1, active: true },
+      { id: 5, name: "スマホ通信", category: "通信費", currentUnitPrice: 3000, futureUnitPrice: 6000, peopleCount: 1, frequency: 1, active: true },
+      { id: 10, name: "クルマローン", category: "クルマ関連費", currentUnitPrice: 60000, futureUnitPrice: 0, peopleCount: 1, frequency: 1, active: true },
+      { id: 12, name: "朝食", category: "食費", currentUnitPrice: 300, futureUnitPrice: 300, peopleCount: 2, frequency: 30, active: true },
+      { id: 13, name: "昼食(平日)", category: "食費", currentUnitPrice: 500, futureUnitPrice: 800, peopleCount: 2, frequency: 20, active: true },
+      { id: 14, name: "夕食", category: "食費", currentUnitPrice: 800, futureUnitPrice: 1000, peopleCount: 2, frequency: 30, active: true },
+      { id: 16, name: "保育料", category: "養育費", currentUnitPrice: 46000, futureUnitPrice: 0, peopleCount: 1, frequency: 1, active: true },
+      { id: 17, name: "教育費(塾など)", category: "養育費", currentUnitPrice: 0, futureUnitPrice: 30000, peopleCount: 1, frequency: 1, active: true },
+      { id: 18, name: "ガジェット積立", category: "ガジェット費", currentUnitPrice: 15000, futureUnitPrice: 10000, peopleCount: 1, frequency: 1, active: true },
+    ];
+    let specialExpenses = [
+      { id: 1, name: "自動車税", category: "クルマ関連費", currentAmount: 40000, futureAmount: 40000, active: true },
+      { id: 2, name: "車検積立(年額)", category: "クルマ関連費", currentAmount: 80000, futureAmount: 0, active: true },
+      { id: 3, name: "年払い保険料", category: "保険費", currentAmount: 120000, futureAmount: 120000, active: true },
+      { id: 4, name: "帰省・旅行費用", category: "余暇費", currentAmount: 200000, futureAmount: 300000, active: true },
+      { id: 5, name: "固定資産税", category: "住居費", currentAmount: 0, futureAmount: 150000, active: true },
+    ];
+
+    const CATEGORIES = [
+      "住居費", "食費", "光熱費", "水道費", "通信費", "保険費", "クルマ関連費", 
+      "外食費", "養育費", "ガジェット費", "余暇費", "日用雑貨費", "衣料費", "サブスク費", "酒類費", "その他"
+    ];
+    const CATEGORY_COLORS = {
+      "食費": { bg: "bg-red-400", hex: "#f87171", text: "text-red-600", border: "border-red-200" },
+      "住居費": { bg: "bg-blue-500", hex: "#3b82f6", text: "text-blue-600", border: "border-blue-200" },
+      "クルマ関連費": { bg: "bg-amber-400", hex: "#fbbf24", text: "text-amber-600", border: "border-amber-200" },
+      "養育費": { bg: "bg-emerald-400", hex: "#34d399", text: "text-emerald-600", border: "border-emerald-200" },
+      "保険費": { bg: "bg-indigo-400", hex: "#818cf8", text: "text-indigo-600", border: "border-indigo-200" },
+      "外食費": { bg: "bg-pink-400", hex: "#f472b6", text: "text-pink-600", border: "border-pink-200" },
+      "光熱費": { bg: "bg-orange-400", hex: "#fb923c", text: "text-orange-600", border: "border-orange-200" },
+      "ガジェット費": { bg: "bg-slate-500", hex: "#64748b", text: "text-slate-600", border: "border-slate-200" },
+      "余暇費": { bg: "bg-violet-400", hex: "#a78bfa", text: "text-violet-600", border: "border-violet-200" },
+      "日用雑貨費": { bg: "bg-teal-400", hex: "#2dd4bf", text: "text-teal-600", border: "border-teal-200" },
+      "衣料費": { bg: "bg-fuchsia-400", hex: "#e879f9", text: "text-fuchsia-600", border: "border-fuchsia-200" },
+      "サブスク費": { bg: "bg-sky-400", hex: "#38bdf8", text: "text-sky-600", border: "border-sky-200" },
+      "水道費": { bg: "bg-cyan-500", hex: "#06b6d4", text: "text-cyan-600", border: "border-cyan-200" },
+      "酒類費": { bg: "bg-yellow-400", hex: "#facc15", text: "text-yellow-600", border: "border-yellow-200" },
+      "通信費": { bg: "bg-lime-400", hex: "#a3e635", text: "text-lime-600", border: "border-lime-200" },
+      "その他": { bg: "bg-gray-300", hex: "#d1d5db", text: "text-gray-600", border: "border-gray-200" }
+    };
+
+    // --- ユーティリティ ---
+    function formatCurrency(amount) {
+      return new Intl.NumberFormat('ja-JP', { style: 'currency', currency: 'JPY', maximumFractionDigits: 0 }).format(amount);
+    }
+    function sanitizeInt(val) {
+      const parsed = parseInt(val, 10);
+      return isNaN(parsed) || parsed < 0 ? 0 : parsed;
+    }
+    function createToggle(type, id, isActive) {
+      return `
+        <label class="relative inline-flex items-center cursor-pointer transform scale-90 origin-left">
+          <input type="checkbox" class="sr-only peer" ${isActive ? 'checked' : ''} onchange="toggleActive('${type}', ${id})">
+          <div class="w-8 h-4 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-4 peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-3 after:w-3 after:transition-all peer-checked:bg-blue-500"></div>
+        </label>
+      `;
+    }
+
+    // --- ロジック ---
+    function toggleActive(type, id) {
+      let arr = type === 'inc' ? incomes : type === 'sInc' ? specialIncomes : type === 'exp' ? expenses : specialExpenses;
+      let item = arr.find(x => x.id === id);
+      if(item) { item.active = !item.active; updateApp(); }
+    }
+
+    // --- ソート機能 ---
+    function handleSort(col) {
+      if (sortCol === col) {
+        sortAsc = !sortAsc;
+      } else {
+        sortCol = col;
+        sortAsc = true;
+      }
+      updateSortIcons();
+      renderExpenses();
+    }
+
+    function updateSortIcons() {
+      const cols = ['active', 'name', 'category', 'unitPrice', 'factor', 'total'];
+      cols.forEach(c => {
+        const el = document.getElementById(`sort-icon-${c}`);
+        if (!el) return;
+        if (sortCol === c) {
+          el.innerHTML = sortAsc ? '<i data-lucide="chevron-up" class="w-4 h-4 text-blue-600"></i>' : '<i data-lucide="chevron-down" class="w-4 h-4 text-blue-600"></i>';
+        } else {
+          el.innerHTML = '<i data-lucide="chevrons-up-down" class="w-3 h-3 opacity-50"></i>';
+        }
+      });
+      lucide.createIcons();
+    }
+
+    // --- モード切替 ---
+    function setSimMode(toFuture) {
+      isFutureMode = toFuture;
+      const bCur = document.getElementById('btn-mode-current');
+      const bFut = document.getElementById('btn-mode-future');
+      
+      if(isFutureMode) {
+        bFut.className = "px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors bg-indigo-600 text-white shadow-sm whitespace-nowrap";
+        bCur.className = "px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap";
+      } else {
+        bCur.className = "px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors bg-emerald-600 text-white shadow-sm whitespace-nowrap";
+        bFut.className = "px-3 py-1.5 md:px-4 md:py-1.5 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap";
+      }
+      updateApp();
+    }
+
+    function setPeriod(toAnnual) {
+      isAnnual = toAnnual;
+      const bMon = document.getElementById('btn-monthly');
+      const bAnn = document.getElementById('btn-annual');
+
+      if (isAnnual) {
+        bAnn.className = "px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors bg-blue-600 text-white shadow-sm whitespace-nowrap";
+        bMon.className = "px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap";
+        document.getElementById('summary-income-label').innerText = "収入合計 (年額)";
+        document.getElementById('summary-income-sub').innerText = "基本×12 ＋ 特別収入";
+        document.getElementById('summary-expense-label').innerText = "支出合計 (年額)";
+        document.getElementById('summary-expense-sub').innerText = "月次×12 ＋ 特別出費";
+        document.getElementById('summary-balance-label').innerText = "収支差額 (残金/年)";
+        document.getElementById('portfolio-label').innerText = "(年額)";
+      } else {
+        bMon.className = "px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors bg-blue-600 text-white shadow-sm whitespace-nowrap";
+        bAnn.className = "px-3 py-1 text-xs md:text-sm font-bold rounded transition-colors text-slate-500 hover:text-slate-800 hover:bg-slate-200 whitespace-nowrap";
+        document.getElementById('summary-income-label').innerText = "収入合計 (月額)";
+        document.getElementById('summary-income-sub').innerText = "基本収入のみ";
+        document.getElementById('summary-expense-label').innerText = "支出合計 (月額)";
+        document.getElementById('summary-expense-sub').innerText = "月次明細のみ";
+        document.getElementById('summary-balance-label').innerText = "収支差額 (残金/月)";
+        document.getElementById('portfolio-label').innerText = "(月額)";
+      }
+      
+      const tabLabel = isAnnual && currentExpenseTab === 'monthly' ? "費用合計 (年額)" : 
+                       (currentExpenseTab === 'monthly' ? "費用合計 (月額)" : "年間費用 (年額)");
+      document.getElementById('th-total-amount-label').innerText = tabLabel;
+
+      updateApp();
+    }
+
+    function switchExpenseTab(tab) {
+      currentExpenseTab = tab;
+      const tM = document.getElementById('tab-monthly-exp');
+      const tS = document.getElementById('tab-special-exp');
+      if (tab === 'monthly') {
+        tM.className = "flex-1 py-2.5 text-sm font-bold bg-white text-blue-600 border-t-2 border-blue-600 transition-colors";
+        tS.className = "flex-1 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-50 border-t-2 border-transparent transition-colors";
+        document.getElementById('expense-list-desc').innerText = "毎月定常的に発生する費用です";
+        document.getElementById('add-btn-label').innerText = "明細を追加";
+        document.getElementById('th-unit-price').style.display = 'table-cell';
+        document.getElementById('th-factor').style.display = 'table-cell';
+        document.getElementById('th-total-amount-label').innerText = isAnnual ? "費用合計 (年額)" : "費用合計 (月額)";
+      } else {
+        tS.className = "flex-1 py-2.5 text-sm font-bold bg-white text-blue-600 border-t-2 border-blue-600 transition-colors";
+        tM.className = "flex-1 py-2.5 text-sm font-bold text-slate-500 hover:bg-slate-50 border-t-2 border-transparent transition-colors";
+        document.getElementById('expense-list-desc').innerText = "年1回〜数回発生する臨時・特別出費です";
+        document.getElementById('add-btn-label').innerText = "特別出費を追加";
+        document.getElementById('th-unit-price').style.display = 'none';
+        document.getElementById('th-factor').style.display = 'none';
+        document.getElementById('th-total-amount-label').innerText = "年間費用 (年額)";
+      }
+      sortCol = '';
+      sortAsc = true;
+      updateSortIcons();
+      renderExpenses();
+    }
+
+    // --- UI更新 ---
+    function updateApp() {
+      updateSummaries();
+      renderIncomesList(incomes, 'incomes-container', 'inc', 1500000);
+      renderIncomesList(specialIncomes, 'special-incomes-container', 'sInc', 5000000);
+      renderPortfolio();
+      renderExpenses();
+      lucide.createIcons();
+    }
+
+    function updateSummaries() {
+      let cIncM = incomes.filter(i=>i.active).reduce((s,i) => s+i.currentAmount, 0);
+      let cIncS = specialIncomes.filter(i=>i.active).reduce((s,i) => s+i.currentAmount, 0);
+      let cExpM = expenses.filter(e=>e.active).reduce((s,e) => s+(e.currentUnitPrice*e.peopleCount*e.frequency), 0);
+      let cExpS = specialExpenses.filter(e=>e.active).reduce((s,e) => s+e.currentAmount, 0);
+      
+      let fIncM = incomes.filter(i=>i.active).reduce((s,i) => s+i.futureAmount, 0);
+      let fIncS = specialIncomes.filter(i=>i.active).reduce((s,i) => s+i.futureAmount, 0);
+      let fExpM = expenses.filter(e=>e.active).reduce((s,e) => s+(e.futureUnitPrice*e.peopleCount*e.frequency), 0);
+      let fExpS = specialExpenses.filter(e=>e.active).reduce((s,e) => s+e.futureAmount, 0);
+
+      let cIncTotal = isAnnual ? (cIncM*12 + cIncS) : cIncM;
+      let fIncTotal = isAnnual ? (fIncM*12 + fIncS) : fIncM;
+      let cExpTotal = isAnnual ? (cExpM*12 + cExpS) : cExpM;
+      let fExpTotal = isAnnual ? (fExpM*12 + fExpS) : fExpM;
+
+      let cBal = cIncTotal - cExpTotal;
+      let fBal = fIncTotal - fExpTotal;
+
+      const mainInc = isFutureMode ? fIncTotal : cIncTotal;
+      const subInc  = isFutureMode ? cIncTotal : fIncTotal;
+      const mainExp = isFutureMode ? fExpTotal : cExpTotal;
+      const subExp  = isFutureMode ? cExpTotal : fExpTotal;
+      const mainBal = isFutureMode ? fBal : cBal;
+      const subBal  = isFutureMode ? cBal : fBal;
+      const subLabel = isFutureMode ? '現在' : '将来';
+
+      document.getElementById('summary-income').innerText = formatCurrency(mainInc);
+      document.getElementById('summary-income-alt').innerText = `${subLabel}: ${formatCurrency(subInc)}`;
+      document.getElementById('summary-expense').innerText = formatCurrency(mainExp);
+      document.getElementById('summary-expense-alt').innerText = `${subLabel}: ${formatCurrency(subExp)}`;
+      document.getElementById('summary-balance').innerText = formatCurrency(mainBal);
+      document.getElementById('summary-balance-alt').innerText = `${subLabel}: ${formatCurrency(subBal)}`;
+
+      const bc = document.getElementById('summary-balance-card');
+      if (mainBal >= 0) {
+        bc.className = "rounded-lg shadow-sm border p-3 flex items-center justify-between text-white bg-blue-600 border-blue-700 transition-colors";
+      } else {
+        bc.className = "rounded-lg shadow-sm border p-3 flex items-center justify-between text-white bg-red-500 border-red-600 transition-colors";
+      }
+    }
+
+    function renderIncomesList(arr, containerId, type, maxRange) {
+      const c = document.getElementById(containerId);
+      const subLabel = isFutureMode ? '現在' : '将来';
+      
+      c.innerHTML = arr.map((item, i) => {
+        const mainVal = isFutureMode ? item.futureAmount : item.currentAmount;
+        const subVal  = isFutureMode ? item.currentAmount : item.futureAmount;
+        const inputColor = isFutureMode ? 'focus:ring-indigo-500' : 'focus:ring-emerald-500';
+        const sliderColor = isFutureMode ? 'accent-indigo-500' : 'accent-emerald-500';
+
+        return `
+        <div class="flex flex-col gap-1 transition-opacity ${item.active ? '' : 'opacity-40'}">
+          <div class="flex justify-between items-center">
+            <div class="flex items-center gap-1.5">
+              ${createToggle(type, item.id, item.active)}
+              <input type="text" class="text-xs font-bold text-slate-700 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-500 focus:outline-none w-20 md:w-24" value="${item.name}" onchange="updateIncomeName('${type}', ${item.id}, this.value)" ${!item.active ? 'disabled' : ''}>
+            </div>
+            <div class="text-right">
+              <div class="relative w-24 md:w-28">
+                <span class="absolute left-2 top-1/2 -translate-y-1/2 text-slate-400 text-xs">¥</span>
+                <input type="number" min="0" step="1000" class="w-full pl-5 pr-1 py-1 text-xs text-right border border-slate-300 rounded focus:ring-1 ${inputColor} focus:outline-none font-bold" value="${mainVal}" id="${type}-num-${item.id}" ${!item.active ? 'disabled' : ''}>
+              </div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${subLabel}: ${formatCurrency(subVal)}</div>
+            </div>
+          </div>
+          <input type="range" min="0" max="${maxRange}" step="10000" value="${mainVal}" class="w-full h-1.5 bg-slate-200 rounded appearance-none cursor-pointer ${sliderColor}" id="${type}-range-${item.id}" ${!item.active ? 'disabled' : ''}>
+        </div>
+        `;
+      }).join('');
+
+      arr.forEach(item => {
+        const numInp = document.getElementById(`${type}-num-${item.id}`);
+        const rngInp = document.getElementById(`${type}-range-${item.id}`);
+        if(numInp && rngInp) {
+          numInp.addEventListener('change', e => syncIncome(type, item.id, e.target.value, rngInp));
+          rngInp.addEventListener('input', e => syncIncome(type, item.id, e.target.value, numInp));
+        }
+      });
+    }
+
+    function updateIncomeName(type, id, val) {
+      let arr = type === 'inc' ? incomes : specialIncomes;
+      let item = arr.find(x => x.id === id);
+      if(item) item.name = val;
+    }
+
+    function syncIncome(type, id, val, otherInput) {
+      let v = sanitizeInt(val);
+      let arr = type === 'inc' ? incomes : specialIncomes;
+      let item = arr.find(x => x.id === id);
+      if(item) {
+        if(isFutureMode) item.futureAmount = v;
+        else item.currentAmount = v;
+        if(otherInput) otherInput.value = v;
+        updateSummaries(); 
+      }
+    }
+
+    function renderPortfolio() {
+      const c = document.getElementById('portfolio-container');
+      let cGrouped = {};
+      let fGrouped = {};
+      let cTotalExp = 0;
+      let fTotalExp = 0;
+
+      expenses.filter(e=>e.active).forEach(e => {
+        let cAmt = e.currentUnitPrice * e.peopleCount * e.frequency * (isAnnual ? 12 : 1);
+        let fAmt = e.futureUnitPrice * e.peopleCount * e.frequency * (isAnnual ? 12 : 1);
+        cGrouped[e.category] = (cGrouped[e.category] || 0) + cAmt;
+        fGrouped[e.category] = (fGrouped[e.category] || 0) + fAmt;
+        cTotalExp += cAmt;
+        fTotalExp += fAmt;
+      });
+
+      if (isAnnual) {
+        specialExpenses.filter(e=>e.active).forEach(e => {
+          let cAmt = e.currentAmount;
+          let fAmt = e.futureAmount;
+          cGrouped[e.category] = (cGrouped[e.category] || 0) + cAmt;
+          fGrouped[e.category] = (fGrouped[e.category] || 0) + fAmt;
+          cTotalExp += cAmt;
+          fTotalExp += fAmt;
+        });
+      }
+
+      let allCats = new Set([...Object.keys(cGrouped), ...Object.keys(fGrouped)]);
+      
+      let catData = Array.from(allCats).map(key => {
+        let cAmt = cGrouped[key] || 0;
+        let fAmt = fGrouped[key] || 0;
+        let cRatio = cTotalExp > 0 ? (cAmt / cTotalExp) * 100 : 0;
+        let fRatio = fTotalExp > 0 ? (fAmt / fTotalExp) * 100 : 0;
+        
+        return {
+          category: key, cAmt, fAmt, cRatio, fRatio,
+          mainAmt: isFutureMode ? fAmt : cAmt,
+        };
+      }).filter(x => x.cAmt > 0 || x.fAmt > 0)
+        .sort((a,b) => b.mainAmt - a.mainAmt);
+
+      if (catData.length === 0) {
+        c.innerHTML = '<p class="text-xs text-slate-400 text-center py-4">有効な支出がありません</p>';
+        return;
+      }
+
+      c.innerHTML = catData.map(cat => {
+        const col = CATEGORY_COLORS[cat.category] || CATEGORY_COLORS['その他'];
+        
+        const mainRatio = isFutureMode ? cat.fRatio : cat.cRatio;
+        const subRatio  = isFutureMode ? cat.cRatio : cat.fRatio;
+        const mainAmt   = isFutureMode ? cat.fAmt : cat.cAmt;
+        const subAmt    = isFutureMode ? cat.cAmt : cat.fAmt;
+        const subLabel  = isFutureMode ? '現在' : '将来';
+        
+        return `
+          <div class="space-y-1">
+            <div class="flex justify-between text-xs mb-0.5 items-end">
+              <span class="font-bold ${col.text} truncate pr-1">${cat.category}</span>
+              <div class="text-right flex items-center gap-1.5">
+                <span class="text-[10px] text-slate-400 whitespace-nowrap">${subLabel}:${formatCurrency(subAmt)}</span>
+                <span class="font-bold text-slate-800 whitespace-nowrap">${formatCurrency(mainAmt)}</span>
+              </div>
+            </div>
+            <div class="flex items-center gap-2">
+              <div class="flex-1 h-3 bg-slate-200 rounded-full relative flex items-center shadow-inner">
+                <div class="absolute left-0 h-full rounded-full ${col.bg} transition-all duration-500 z-10" style="width: ${mainRatio}%"></div>
+                <div class="absolute left-0 h-full rounded-full ${col.bg} opacity-40 transition-all duration-500 z-0" style="width: ${subRatio}%"></div>
+                <div class="absolute top-0 bottom-0 w-[2px] bg-slate-800/60 transition-all duration-500 z-20" style="left: ${subRatio}%; transform: translateX(-100%);"></div>
+              </div>
+              <div class="w-8 text-right flex flex-col">
+                <span class="text-[10px] font-bold text-slate-700 leading-none">${mainRatio.toFixed(1)}%</span>
+              </div>
+            </div>
+          </div>
+        `;
+      }).join('');
+    }
+
+    function renderExpenses() {
+      const tb = document.getElementById('expenses-tbody');
+      const isM = currentExpenseTab === 'monthly';
+      let arr = isM ? [...expenses] : [...specialExpenses];
+
+      if (sortCol) {
+        arr.sort((a, b) => {
+          let valA, valB;
+          if (sortCol === 'active') { valA = a.active ? 1 : 0; valB = b.active ? 1 : 0; }
+          else if (sortCol === 'name') { valA = a.name; valB = b.name; }
+          else if (sortCol === 'category') { valA = a.category; valB = b.category; }
+          else if (sortCol === 'unitPrice') {
+            valA = isM ? (isFutureMode ? a.futureUnitPrice : a.currentUnitPrice) : 0;
+            valB = isM ? (isFutureMode ? b.futureUnitPrice : b.currentUnitPrice) : 0;
+          }
+          else if (sortCol === 'factor') {
+            valA = isM ? a.peopleCount * a.frequency : 0;
+            valB = isM ? b.peopleCount * b.frequency : 0;
+          }
+          else if (sortCol === 'total') {
+            valA = isM ? (isFutureMode ? a.futureUnitPrice : a.currentUnitPrice) * a.peopleCount * a.frequency : (isFutureMode ? a.futureAmount : a.currentAmount);
+            valB = isM ? (isFutureMode ? b.futureUnitPrice : b.currentUnitPrice) * b.peopleCount * b.frequency : (isFutureMode ? b.futureAmount : b.currentAmount);
+          }
+
+          if (typeof valA === 'string' && typeof valB === 'string') {
+            const comp = valA.localeCompare(valB, 'ja');
+            return sortAsc ? comp : -comp;
+          }
+          if (valA < valB) return sortAsc ? -1 : 1;
+          if (valA > valB) return sortAsc ? 1 : -1;
+          return 0;
+        });
+      }
+
+      if (arr.length === 0) {
+        tb.innerHTML = `<tr><td colspan="${isM ? 7 : 5}" class="px-3 py-6 text-center text-xs text-slate-400">明細がありません</td></tr>`;
+        return;
+      }
+
+      const typeStr = isM ? 'exp' : 'sExp';
+      const subLabel = isFutureMode ? '現在' : '将来';
+      const textHighlight = isFutureMode ? 'text-indigo-600' : 'text-slate-900';
+
+      tb.innerHTML = arr.map(e => {
+        const col = CATEGORY_COLORS[e.category] || CATEGORY_COLORS['その他'];
+        
+        let cPrice=0, fPrice=0, cTotal=0, fTotal=0;
+        if(isM) {
+          cPrice = e.currentUnitPrice;
+          fPrice = e.futureUnitPrice;
+          let factor = e.peopleCount * e.frequency;
+          cTotal = cPrice * factor;
+          fTotal = fPrice * factor;
+        } else {
+          cTotal = e.currentAmount;
+          fTotal = e.futureAmount;
+        }
+
+        const mainPrice = isFutureMode ? fPrice : cPrice;
+        const subPrice  = isFutureMode ? cPrice : fPrice;
+        const mainTotal = isFutureMode ? fTotal : cTotal;
+        const subTotal  = isFutureMode ? cTotal : fTotal;
+        
+        return `
+          <tr class="hover:bg-slate-50 transition-colors border-t border-slate-100 ${e.active ? '' : 'opacity-40 bg-slate-50'}">
+            <td class="px-3 py-2 text-center">${createToggle(typeStr, e.id, e.active)}</td>
+            <td class="px-3 py-2 font-bold text-slate-800 text-xs">${e.name}</td>
+            <td class="px-3 py-2">
+              <span class="inline-block px-1.5 py-0.5 rounded text-[10px] font-bold bg-white border ${col.border} ${col.text}">${e.category}</span>
+            </td>
+            ${isM ? `
+            <td class="px-3 py-2 text-right">
+              <div class="text-xs font-bold ${textHighlight}">${formatCurrency(mainPrice)}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${subLabel}: ${formatCurrency(subPrice)}</div>
+            </td>` : ''}
+            ${isM ? `<td class="px-3 py-2 text-center text-xs text-slate-500">${e.peopleCount}人 × ${e.frequency}回</td>` : ''}
+            <td class="px-3 py-2 text-right">
+              <div class="text-sm font-bold ${textHighlight}">${formatCurrency(mainTotal)}</div>
+              <div class="text-[10px] text-slate-400 mt-0.5">${subLabel}: ${formatCurrency(subTotal)}</div>
+            </td>
+            <td class="px-3 py-2 text-center">
+              <div class="flex items-center justify-center gap-1">
+                <button onclick="openEditModal(${e.id})" class="p-1 text-slate-400 hover:text-blue-600 hover:bg-blue-100 rounded" ${!e.active ? 'disabled' : ''}><i data-lucide="edit-2" class="w-3.5 h-3.5"></i></button>
+                <button onclick="handleDeleteExpense(${e.id})" class="p-1 text-slate-400 hover:text-red-600 hover:bg-red-100 rounded"><i data-lucide="trash-2" class="w-3.5 h-3.5"></i></button>
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join('');
+      lucide.createIcons();
+    }
+
+    function openAddModal() {
+      editingExpenseId = null;
+      document.getElementById('modal-title').innerText = currentExpenseTab === 'monthly' ? '月次明細の追加' : '特別出費の追加';
+      document.getElementById('form-name').value = '';
+      document.getElementById('form-category').value = '食費';
+      
+      if(currentExpenseTab === 'monthly'){
+        document.getElementById('monthly-fields').classList.remove('hidden');
+        document.getElementById('special-fields').classList.add('hidden');
+        document.getElementById('form-currentUnitPrice').value = '';
+        document.getElementById('form-futureUnitPrice').value = '';
+        document.getElementById('form-peopleCount').value = '1';
+        document.getElementById('form-frequency').value = '1';
+      } else {
+        document.getElementById('monthly-fields').classList.add('hidden');
+        document.getElementById('special-fields').classList.remove('hidden');
+        document.getElementById('form-currentSpecialAmount').value = '';
+        document.getElementById('form-futureSpecialAmount').value = '';
+      }
+      updateModalTotal();
+      document.getElementById('expense-modal').classList.remove('hidden');
+    }
+
+    function openEditModal(id) {
+      editingExpenseId = id;
+      const isM = currentExpenseTab === 'monthly';
+      const arr = isM ? expenses : specialExpenses;
+      const exp = arr.find(e => e.id === id);
+      if (!exp) return;
+
+      document.getElementById('modal-title').innerText = isM ? '月次明細の編集' : '特別出費の編集';
+      document.getElementById('form-name').value = exp.name;
+      document.getElementById('form-category').value = exp.category;
+
+      if(isM){
+        document.getElementById('monthly-fields').classList.remove('hidden');
+        document.getElementById('special-fields').classList.add('hidden');
+        document.getElementById('form-currentUnitPrice').value = exp.currentUnitPrice;
+        document.getElementById('form-futureUnitPrice').value = exp.futureUnitPrice;
+        document.getElementById('form-peopleCount').value = exp.peopleCount;
+        document.getElementById('form-frequency').value = exp.frequency;
+      } else {
+        document.getElementById('monthly-fields').classList.add('hidden');
+        document.getElementById('special-fields').classList.remove('hidden');
+        document.getElementById('form-currentSpecialAmount').value = exp.currentAmount;
+        document.getElementById('form-futureSpecialAmount').value = exp.futureAmount;
+      }
+      updateModalTotal();
+      document.getElementById('expense-modal').classList.remove('hidden');
+    }
+
+    function closeModal(id) { document.getElementById(id).classList.add('hidden'); }
+
+    function handleDeleteExpense(id) {
+      if(!confirm('この明細を削除しますか？')) return;
+      if (currentExpenseTab === 'monthly') expenses = expenses.filter(e => e.id !== id);
+      else specialExpenses = specialExpenses.filter(e => e.id !== id);
+      updateApp();
+    }
+
+    document.getElementById('expense-form').addEventListener('submit', function(e) {
+      e.preventDefault();
+      const isM = currentExpenseTab === 'monthly';
+      const newExp = {
+        name: document.getElementById('form-name').value.trim(),
+        category: document.getElementById('form-category').value,
+        active: true
+      };
+      if(!newExp.name) return;
+
+      if(isM) {
+        newExp.currentUnitPrice = sanitizeInt(document.getElementById('form-currentUnitPrice').value);
+        newExp.futureUnitPrice = sanitizeInt(document.getElementById('form-futureUnitPrice').value);
+        newExp.peopleCount = Math.max(1, sanitizeInt(document.getElementById('form-peopleCount').value));
+        newExp.frequency = Math.max(1, sanitizeInt(document.getElementById('form-frequency').value));
+      } else {
+        newExp.currentAmount = sanitizeInt(document.getElementById('form-currentSpecialAmount').value);
+        newExp.futureAmount = sanitizeInt(document.getElementById('form-futureSpecialAmount').value);
+      }
+
+      let arr = isM ? expenses : specialExpenses;
+      if (editingExpenseId) {
+        let idx = arr.findIndex(x => x.id === editingExpenseId);
+        if(idx >= 0) arr[idx] = { ...arr[idx], ...newExp };
+      } else {
+        newExp.id = Date.now();
+        arr.push(newExp);
+      }
+      closeModal('expense-modal');
+      updateApp();
+    });
+
+    function updateModalTotal() {
+      const isM = currentExpenseTab === 'monthly';
+      let cTotal = 0, fTotal = 0;
+      if(isM){
+        const cup = sanitizeInt(document.getElementById('form-currentUnitPrice').value);
+        const fup = sanitizeInt(document.getElementById('form-futureUnitPrice').value);
+        const factor = Math.max(1, sanitizeInt(document.getElementById('form-peopleCount').value)) * Math.max(1, sanitizeInt(document.getElementById('form-frequency').value));
+        cTotal = cup * factor;
+        fTotal = fup * factor;
+      } else {
+        cTotal = sanitizeInt(document.getElementById('form-currentSpecialAmount').value);
+        fTotal = sanitizeInt(document.getElementById('form-futureSpecialAmount').value);
+      }
+      document.getElementById('modal-current-total').innerText = formatCurrency(cTotal);
+      document.getElementById('modal-future-total').innerText = formatCurrency(fTotal);
+    }
+
+    // --- 円グラフ ---
+    function openPieChartModal() {
+      const pieEl = document.getElementById('pie-chart-element');
+      const legEl = document.getElementById('pie-legend-container');
+      
+      let grouped = {};
+      let totalExp = 0;
+      
+      expenses.filter(e=>e.active).forEach(e => {
+        let price = isFutureMode ? e.futureUnitPrice : e.currentUnitPrice;
+        let amt = price * e.peopleCount * e.frequency * (isAnnual ? 12 : 1);
+        grouped[e.category] = (grouped[e.category] || 0) + amt;
+        totalExp += amt;
+      });
+
+      if (isAnnual) {
+        specialExpenses.filter(e=>e.active).forEach(e => {
+          let amt = isFutureMode ? e.futureAmount : e.currentAmount;
+          grouped[e.category] = (grouped[e.category] || 0) + amt;
+          totalExp += amt;
+        });
+        document.getElementById('pie-modal-label').innerText = `(${isFutureMode?'将来':'現在'} 年額ベース: 月次×12 ＋ 特別出費)`;
+      } else {
+        document.getElementById('pie-modal-label').innerText = `(${isFutureMode?'将来':'現在'} 月額ベース: 月次明細のみ)`;
+      }
+
+      let catData = Object.keys(grouped).map(key => ({
+        category: key, amount: grouped[key], ratio: totalExp > 0 ? (grouped[key] / totalExp) * 100 : 0
+      })).sort((a,b) => b.amount - a.amount);
+
+      let curPct = 0;
+      const stops = catData.map(c => {
+        const h = CATEGORY_COLORS[c.category] ? CATEGORY_COLORS[c.category].hex : CATEGORY_COLORS['その他'].hex;
+        const st = curPct;  curPct += c.ratio;
+        return `${h} ${st}% ${curPct}%`;
+      });
+      pieEl.style.background = stops.length > 0 ? `conic-gradient(${stops.join(', ')})` : '#f1f5f9';
+      document.getElementById('pie-total-label').innerText = formatCurrency(totalExp);
+
+      legEl.innerHTML = catData.map(c => {
+        const col = CATEGORY_COLORS[c.category] || CATEGORY_COLORS['その他'];
+        return `
+          <div class="flex items-center justify-between py-2 border-b border-slate-100 text-sm">
+            <div class="flex items-center gap-2">
+              <div class="w-3 h-3 rounded-full" style="background-color: ${col.hex}"></div>
+              <span class="font-bold text-slate-700">${c.category}</span>
+            </div>
+            <div class="text-right">
+              <div class="font-bold text-slate-900">${formatCurrency(c.amount)}</div>
+              <div class="text-xs text-slate-500">${c.ratio.toFixed(1)}%</div>
+            </div>
+          </div>
+        `;
+      }).join('');
+      document.getElementById('pie-chart-modal').classList.remove('hidden');
+    }
+
+    // --- 初期化 ---
+    document.addEventListener('DOMContentLoaded', () => {
+      const select = document.getElementById('form-category');
+      CATEGORIES.forEach(cat => select.add(new Option(cat, cat)));
+      
+      ['form-currentUnitPrice', 'form-futureUnitPrice', 'form-peopleCount', 'form-frequency', 'form-currentSpecialAmount', 'form-futureSpecialAmount'].forEach(id => {
+        document.getElementById(id).addEventListener('input', updateModalTotal);
+      });
+
+      updateSortIcons();
+      updateApp();
+    });
+  </script>
+</body>
+</html>
